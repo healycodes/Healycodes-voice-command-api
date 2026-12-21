@@ -4,6 +4,7 @@ No keyword rules: the model decides the intent. This module only routes; it neve
 executes the action.
 """
 import json
+from datetime import date
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
@@ -19,43 +20,66 @@ ALLOWED_ROUTES = {
     ("/tasks/{task_id}", "PUT"),
     ("/tasks/{task_id}", "PATCH"),
     ("/tasks/{task_id}", "DELETE"),
+    ("/lists", "GET"),
+    ("/lists", "POST"),
+    ("/lists/{list_id}", "PATCH"),
+    ("/lists/{list_id}", "DELETE"),
 }
 
-SYSTEM_PROMPT = """You route voice commands for a to-do list API.
+SYSTEM_PROMPT = """You route voice commands for a to-do app with several lists.
 Reply with ONE JSON object and nothing else, in this exact shape:
 {"endpoint": "...", "method": "...", "params": {...}}
 
 Available routes:
-- List tasks:            {"endpoint": "/tasks", "method": "GET", "params": {}}
-- Create a task:         {"endpoint": "/tasks", "method": "POST", "params": {"title": "<short title>"}}
+- Show tasks:            {"endpoint": "/tasks", "method": "GET", "params": {}}
+- Create a task:         {"endpoint": "/tasks", "method": "POST", "params": {"title": "<short title>", "list_id": <id, optional>, "due_date": "<YYYY-MM-DD, optional>"}}
 - Replace a task:        {"endpoint": "/tasks/{task_id}", "method": "PUT", "params": {"task_id": <id>, "title": "<title>", "done": <true|false>}}
-- Partly update a task:  {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": <id>, "title": "<new title, optional>", "done": <true|false, optional>}}
+- Partly update a task:  {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": <id>, "title": "<optional>", "done": <optional>, "due_date": "<YYYY-MM-DD or null, optional>", "list_id": <optional, move to list>}}
 - Delete a task:         {"endpoint": "/tasks/{task_id}", "method": "DELETE", "params": {"task_id": <id>}}
+- Show lists:            {"endpoint": "/lists", "method": "GET", "params": {}}
+- Create a list:         {"endpoint": "/lists", "method": "POST", "params": {"name": "<name, or omit to use today's date>"}}
+- Rename a list:         {"endpoint": "/lists/{list_id}", "method": "PATCH", "params": {"list_id": <id>, "name": "<new name>"}}
+- Delete a list:         {"endpoint": "/lists/{list_id}", "method": "DELETE", "params": {"list_id": <id>}}
 
 Rules:
-- The command may be in any language. Keep task titles in the user's language, short, with a capital first letter.
-- Marking a task as done, completed, finished or not done is a PATCH with "done".
-- Renaming a task is a PATCH with "title".
-- When the user refers to a task by name or by position, pick its id from the current task list.
-- Use the literal endpoint "/tasks/{task_id}" and put the id in params.task_id as an integer.
-- "First", "second", "last" refer to positions in the current task list, not to ids.
-- Ignore filler words ("please", "can you", "um"). Never put words like "add" or "to my list" in the title.
-- If the command is not about tasks, or no matching task exists, use the GET route.
+- The command may be in any language. Keep titles and names in the user's language, short, with a capital first letter.
+- Marking a task as done, completed, finished or not done is a PATCH with "done". Renaming is a PATCH with "title".
+- Dates: turn "today", "tomorrow", "on Friday", "next week", "December 30th" into an exact YYYY-MM-DD using TODAY below. "Next week" means next Monday. Never put the date words in the title. "Remove the date" is a PATCH with "due_date": null.
+- Tasks are added to the ACTIVE LIST unless the user names another list ("add milk to groceries"); then use that list's id. If the named list does not exist, still create the task in the active list.
+- When the user refers to a task or list by name or by position, pick its id from the data below. "First", "second", "last" are positions in the active list, not ids.
+- Ignore filler words ("please", "can you", "um"). Never put words like "add" or "to my list" in a title.
+- Use the literal endpoints "/tasks/{task_id}" and "/lists/{list_id}" and put the id in params as an integer.
+- If the command is not about tasks or lists, or nothing matches, use {"endpoint": "/tasks", "method": "GET", "params": {}}.
 
-Examples (current tasks: [{"id": 4, "title": "Buy groceries", "done": false}, {"id": 7, "title": "Call mom", "done": false}]):
-- "can you add pay the rent to my list" -> {"endpoint": "/tasks", "method": "POST", "params": {"title": "Pay the rent"}}
+Examples (TODAY is Monday 2026-12-21, ACTIVE LIST is 1; lists: [{"id": 1, "name": "My tasks"}, {"id": 2, "name": "Groceries"}]; tasks in list 1: [{"id": 4, "title": "Buy groceries"}, {"id": 7, "title": "Call mom"}]):
+- "can you add pay the rent to my list" -> {"endpoint": "/tasks", "method": "POST", "params": {"title": "Pay the rent", "list_id": 1}}
+- "add call the dentist tomorrow" -> {"endpoint": "/tasks", "method": "POST", "params": {"title": "Call the dentist", "list_id": 1, "due_date": "2026-12-22"}}
+- "add milk to groceries" -> {"endpoint": "/tasks", "method": "POST", "params": {"title": "Milk", "list_id": 2}}
 - "I bought the groceries" -> {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 4, "done": true}}
 - "mark the last one as done" -> {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 7, "done": true}}
-- "uncheck groceries" -> {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 4, "done": false}}
-- "change call mom to call dad" -> {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 7, "title": "Call dad"}}
+- "move call mom to friday" -> {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 7, "due_date": "2026-12-25"}}
 - "remove the first task" -> {"endpoint": "/tasks/{task_id}", "method": "DELETE", "params": {"task_id": 4}}
+- "create a new list called work" -> {"endpoint": "/lists", "method": "POST", "params": {"name": "Work"}}
+- "start a new list" -> {"endpoint": "/lists", "method": "POST", "params": {}}
+- "delete the groceries list" -> {"endpoint": "/lists/{list_id}", "method": "DELETE", "params": {"list_id": 2}}
 - "what's on my list" -> {"endpoint": "/tasks", "method": "GET", "params": {}}
 """
 
 
-def _current_tasks_context() -> str:
-    current = [task.model_dump() for task in task_store.list_tasks()]
-    return json.dumps(current, ensure_ascii=False)
+def _context(active_list_id: int | None, today: date) -> str:
+    lists = [{"id": item.id, "name": item.name} for item in task_store.list_lists()]
+    active = active_list_id if any(item["id"] == active_list_id for item in lists) else lists[0]["id"]
+    tasks = [
+        {"id": t.id, "title": t.title, "done": t.done, "list_id": t.list_id,
+         "due_date": t.due_date.isoformat() if t.due_date else None}
+        for t in task_store.list_tasks()
+    ]
+    return (
+        f"TODAY: {today.strftime('%A')} {today.isoformat()}\n"
+        f"ACTIVE LIST: {active}\n"
+        f"Lists: {json.dumps(lists, ensure_ascii=False)}\n"
+        f"Tasks: {json.dumps(tasks, ensure_ascii=False)}"
+    )
 
 
 def _validate(raw: str) -> InstructionPayload:
@@ -76,13 +100,15 @@ def _validate(raw: str) -> InstructionPayload:
         ) from exc
 
     payload.method = payload.method.upper()
-    endpoint = payload.endpoint.strip()
-    # Accept "/tasks/3" as well as "/tasks/{task_id}" and normalise it.
-    if endpoint.startswith("/tasks/") and endpoint != "/tasks/{task_id}":
-        maybe_id = endpoint.removeprefix("/tasks/")
-        if maybe_id.isdigit():
-            payload.params.setdefault("task_id", int(maybe_id))
-            endpoint = "/tasks/{task_id}"
+    endpoint = payload.endpoint.strip().rstrip("/") or "/"
+    # Accept "/tasks/3" as well as "/tasks/{task_id}" (same for lists) and normalise it.
+    for prefix, key in (("/tasks/", "task_id"), ("/lists/", "list_id")):
+        literal = prefix + "{" + key + "}"
+        if endpoint.startswith(prefix) and endpoint != literal:
+            maybe_id = endpoint.removeprefix(prefix)
+            if maybe_id.isdigit():
+                payload.params.setdefault(key, int(maybe_id))
+                endpoint = literal
     payload.endpoint = endpoint
 
     if (payload.endpoint, payload.method) not in ALLOWED_ROUTES:
@@ -90,18 +116,19 @@ def _validate(raw: str) -> InstructionPayload:
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Unsupported route: {payload.method} {payload.endpoint}.",
         )
-    if payload.endpoint == "/tasks/{task_id}":
-        try:
-            payload.params["task_id"] = int(payload.params.get("task_id"))
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="I couldn't tell which task you meant. Try naming it.",
-            ) from exc
+    for literal, key, what in (("/tasks/{task_id}", "task_id", "task"), ("/lists/{list_id}", "list_id", "list")):
+        if payload.endpoint == literal:
+            try:
+                payload.params[key] = int(payload.params.get(key))
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"I couldn't tell which {what} you meant. Try saying its name.",
+                ) from exc
     return payload
 
 
-def route_instruction(transcription: str) -> InstructionPayload:
+def route_instruction(transcription: str, active_list_id: int | None = None, today: date | None = None) -> InstructionPayload:
     text = transcription.strip()
     if not text:
         raise HTTPException(
@@ -118,7 +145,7 @@ def route_instruction(transcription: str) -> InstructionPayload:
             response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": f"Current tasks: {_current_tasks_context()}\nCommand: {text}"},
+                {"role": "user", "content": f"{_context(active_list_id, today or date.today())}\nCommand: {text}"},
             ],
         )
     except HTTPException:

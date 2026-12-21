@@ -28,18 +28,17 @@ def test_transcribe_audio_runs_full_flow(client, fake_groq):
         data={"language": "en"},
     )
     assert response.status_code == 200
-    assert response.json() == {
-        "transcription": "add buy groceries to my list",
-        "instruction": {"endpoint": "/tasks", "method": "POST", "params": {"title": "Buy groceries"}},
-        "result": {"id": 1, "title": "Buy groceries", "done": False},
-    }
+    body = response.json()
+    assert body["transcription"] == "add buy groceries to my list"
+    assert body["instruction"] == {"endpoint": "/tasks", "method": "POST", "params": {"title": "Buy groceries"}}
+    assert {k: body["result"][k] for k in ("id", "title", "done")} == {"id": 1, "title": "Buy groceries", "done": False}
 
 
 def test_transcribe_manual_text_marks_task_done(client, fake_groq):
     client.post("/tasks", json={"title": "Buy groceries"})
     fake_groq.next_instruction = {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 1, "done": True}}
     body = client.post("/transcribe", json={"transcription": "I bought the groceries"}).json()
-    assert body["result"] == {"id": 1, "title": "Buy groceries", "done": True}
+    assert {k: body["result"][k] for k in ("id", "title", "done")} == {"id": 1, "title": "Buy groceries", "done": True}
 
 
 def test_transcribe_rejects_empty_audio(client):

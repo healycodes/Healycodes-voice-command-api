@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, HTTPException, Request, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 
@@ -15,8 +17,25 @@ async def healthcheck() -> dict[str, str]:
     return {"status": "ok"}
 
 
-async def _read_transcription(request: Request) -> str:
-    """Accepts multipart audio (field 'file', optional 'language') or JSON {"transcription": "..."}."""
+def _optional_int(value: object) -> int | None:
+    try:
+        return int(str(value)) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def _optional_date(value: object) -> date | None:
+    try:
+        return date.fromisoformat(str(value)) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+async def _read_transcription(request: Request) -> tuple[str, int | None, date | None]:
+    """Accepts multipart audio (field 'file', optional 'language') or JSON {"transcription": "..."}.
+
+    Both also accept the optional 'list_id' (the list on screen) and 'today' (the user's date).
+    """
     content_type = request.headers.get("content-type", "")
 
     if content_type.startswith("multipart/form-data"):
@@ -29,9 +48,10 @@ async def _read_transcription(request: Request) -> str:
             )
         audio = await upload.read()
         language = normalize_transcription_language(form.get("language"))
-        return await run_in_threadpool(
+        text = await run_in_threadpool(
             transcribe_audio, audio, upload.filename or "recording.webm", language
         )
+        return text, _optional_int(form.get("list_id")), _optional_date(form.get("today"))
 
     if content_type.startswith("application/json"):
         try:
@@ -44,7 +64,7 @@ async def _read_transcription(request: Request) -> str:
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Send a non-empty 'transcription' field.",
             )
-        return text.strip()
+        return text.strip(), _optional_int(body.get("list_id")), _optional_date(body.get("today"))
 
     raise HTTPException(
         status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -55,10 +75,10 @@ async def _read_transcription(request: Request) -> str:
 @router.post("/transcribe", response_model=TranscribeFlowResponse)
 async def transcribe_and_run_flow(request: Request) -> TranscribeFlowResponse:
     # 1-2. Receive the audio (or manual text) and turn it into text.
-    transcription = await _read_transcription(request)
+    transcription, list_id, today = await _read_transcription(request)
     # 3. Reuse exactly the same routing logic as POST /instruction.
-    instruction = await run_in_threadpool(route_instruction, transcription)
-    # 4. Execute the routed action against the in-memory task list.
-    result = execute_instruction(instruction)
+    instruction = await run_in_threadpool(route_instruction, transcription, list_id, today)
+    # 4. Execute the routed action against the in-memory store.
+    result = execute_instruction(instruction, list_id, today)
     # 5. Return everything so the frontend can show STT vs routing problems.
     return TranscribeFlowResponse(transcription=transcription, instruction=instruction, result=result)

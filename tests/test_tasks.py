@@ -7,7 +7,8 @@ def test_create_and_list_tasks_with_incremental_ids(client):
 
 def test_put_replaces_and_patch_updates(client):
     client.post("/tasks", json={"title": "Draft"})
-    assert client.put("/tasks/1", json={"title": "Final", "done": True}).json() == {"id": 1, "title": "Final", "done": True}
+    body = client.put("/tasks/1", json={"title": "Final", "done": True}).json()
+    assert {k: body[k] for k in ("id", "title", "done")} == {"id": 1, "title": "Final", "done": True}
     assert client.patch("/tasks/1", json={"done": False}).json()["done"] is False
 
 

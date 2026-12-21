@@ -156,10 +156,16 @@ For frontend development with hot reload, run the backend as above and `cd front
 
 ### Using the page
 
-1. Tap **Tap to talk** (or press `Space`), say a command, tap again. It also stops by itself after 20 seconds.
+1. Tap **Tap to talk** (or press `Space`) and say a command. It **stops by itself** about 1.5 s after you finish speaking (turn this off with the checkbox to stop by hand). If nothing is said for 7 s it gives up without sending anything. The hard limit is 20 s.
 2. The result box shows **what the backend heard** and **what it did** (`METHOD /endpoint {params}`), which separates speech-to-text errors from routing errors.
-3. **My list** updates right away. You can also tick, delete or add tasks by hand.
-4. **Recent commands** keeps your last commands, saved in the browser.
+3. **Lists:** tabs at the top of the list card. **+ New list** creates one (leave the name empty and it is named with today's date, e.g. `List · Dec 21, 2026`). ✎ renames and 🗑 deletes the list you're looking at. You can't delete the last list.
+4. **Due dates:** say them ("add call the dentist tomorrow", "move rent to Friday", "remove the date from rent") or pick one next to the Add box. Tasks are sorted by date; overdue dates are red, today is amber.
+5. You can also tick, delete or add tasks by hand.
+6. **Recent commands** keeps your last commands, saved in the browser.
+
+Voice commands for lists: "create a new list called work", "start a new list", "add milk to groceries", "rename the work list to office", "delete the groceries list". New tasks go to the list on screen unless you name another one; the page sends the active list and your local date with every command so "tomorrow" is your tomorrow.
+
+API additions: `GET/POST /lists`, `PATCH/DELETE /lists/{list_id}`, `GET /tasks?list_id=`, and tasks accept optional `list_id` and `due_date` (`YYYY-MM-DD`). Every task still has `id`, `title` and `done`.
 
 Tasks live in the server's memory, as the project requires, so they reset when the server restarts. The page keeps the last copy and says so if the server is offline.
 
