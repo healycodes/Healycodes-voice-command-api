@@ -123,6 +123,8 @@ uv sync
 uv run uvicorn src.main:app --reload
 ```
 
+Run this from the project root (not from `frontend/`).
+
 ### Frontend setup
 
 Create `frontend/.env` from `frontend/.env.example`.
@@ -136,6 +138,22 @@ npm run dev
 ```
 
 ---
+
+### Using the frontend
+
+- **Start / Stop button:** tap it (or press `Space`) to record, tap again to stop. A ring counts down the 20-second limit and pulses with your voice level.
+- **Backend heard:** after each command you see the exact transcription returned by `/transcribe` and the routed instruction (`METHOD /endpoint {params}`). This tells STT errors apart from routing errors.
+- **My list:** loaded from `GET /tasks` and refreshed after every command. You can also tick tasks (`PATCH`), delete them (`DELETE`) or add one by typing (`POST`). Filter by All / To do / Done. The command you just ran is highlighted.
+- **Command history:** every voice or typed command with its transcription, route and API response. It is saved in the browser, so it survives a page reload.
+- **Typed commands:** under "Language and typed commands" you can send text through the same backend flow, plus the Whisper language and example commands.
+- The backend keeps tasks in memory, as the project requires. If the server is offline, the page shows the last saved copy of the list and says so.
+
+### Running in Codespaces
+
+1. Terminal 1 (project root): `uv run uvicorn src.main:app --reload`
+2. In **Ports**, set port 8000 to **Public** and copy its URL into `frontend/.env` as `VITE_API_BASE_URL` (no trailing `/`).
+3. Terminal 2: `cd frontend && npm install && npm run dev`
+4. Copy the port 5173 URL and add it to `ALLOWED_ORIGINS` in the root `.env`, then restart the backend.
 
 ## 💻 What you need to do
 
