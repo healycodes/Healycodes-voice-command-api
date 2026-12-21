@@ -123,7 +123,7 @@ uv sync
 uv run uvicorn src.main:app --reload
 ```
 
-Run this from the project root (not from `frontend/`).
+Run this from the project root (not from `frontend/`). Or just use `./start.sh`.
 
 ### Frontend setup
 
@@ -139,21 +139,31 @@ npm run dev
 
 ---
 
-### Using the frontend
+### Quick start (one command)
 
-- **Start / Stop button:** tap it (or press `Space`) to record, tap again to stop. A ring counts down the 20-second limit and pulses with your voice level.
-- **Backend heard:** after each command you see the exact transcription returned by `/transcribe` and the routed instruction (`METHOD /endpoint {params}`). This tells STT errors apart from routing errors.
-- **My list:** loaded from `GET /tasks` and refreshed after every command. You can also tick tasks (`PATCH`), delete them (`DELETE`) or add one by typing (`POST`). Filter by All / To do / Done. The command you just ran is highlighted.
-- **Command history:** every voice or typed command with its transcription, route and API response. It is saved in the browser, so it survives a page reload.
-- **Typed commands:** under "Language and typed commands" you can send text through the same backend flow, plus the Whisper language and example commands.
-- The backend keeps tasks in memory, as the project requires. If the server is offline, the page shows the last saved copy of the list and says so.
+```bash
+./start.sh
+```
 
-### Running in Codespaces
+The first time, it asks for your Groq API key and saves it in `.env` (never committed). Then it installs everything, builds the page and starts the server. Open the address it prints:
 
-1. Terminal 1 (project root): `uv run uvicorn src.main:app --reload`
-2. In **Ports**, set port 8000 to **Public** and copy its URL into `frontend/.env` as `VITE_API_BASE_URL` (no trailing `/`).
-3. Terminal 2: `cd frontend && npm install && npm run dev`
-4. Copy the port 5173 URL and add it to `ALLOWED_ORIGINS` in the root `.env`, then restart the backend.
+- **Codespaces:** a browser tab opens automatically on port 8000. If it doesn't, open the **Ports** tab and click the globe next to port 8000.
+- **Local:** http://localhost:8000
+
+The API and the page are served from the same address, so there is no second terminal, no frontend `.env` and no CORS setup. Press `Ctrl+C` to stop.
+
+For frontend development with hot reload, run the backend as above and `cd frontend && npm run dev` in another terminal. Vite proxies the API calls to port 8000.
+
+### Using the page
+
+1. Tap **Tap to talk** (or press `Space`), say a command, tap again. It also stops by itself after 20 seconds.
+2. The result box shows **what the backend heard** and **what it did** (`METHOD /endpoint {params}`), which separates speech-to-text errors from routing errors.
+3. **My list** updates right away. You can also tick, delete or add tasks by hand.
+4. **Recent commands** keeps your last commands, saved in the browser.
+
+Tasks live in the server's memory, as the project requires, so they reset when the server restarts. The page keeps the last copy and says so if the server is offline.
+
+**Better recognition:** pick the language you speak (English by default). The backend gives Whisper a hint about to-do vocabulary, discards Whisper's "Thank you for watching" guesses on silent clips, and routes with `llama-3.3-70b-versatile` (change it with `GROQ_MODEL` in `.env`).
 
 ## 💻 What you need to do
 

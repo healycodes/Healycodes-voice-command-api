@@ -10,7 +10,7 @@ from src.app.utils.language import normalize_transcription_language
 router = APIRouter(tags=["transcribe"])
 
 
-@router.get("/")
+@router.get("/health")
 async def healthcheck() -> dict[str, str]:
     return {"status": "ok"}
 

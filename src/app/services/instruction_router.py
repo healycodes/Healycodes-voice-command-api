@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from src.app.core.config import get_settings
 from src.app.schemas.voice import InstructionPayload
 from src.app.services import task_store
-from src.app.services.groq_client import get_groq_client
+from src.app.services.groq_client import get_groq_client, groq_error
 
 ALLOWED_ROUTES = {
     ("/tasks", "GET"),
@@ -38,7 +38,18 @@ Rules:
 - Renaming a task is a PATCH with "title".
 - When the user refers to a task by name or by position, pick its id from the current task list.
 - Use the literal endpoint "/tasks/{task_id}" and put the id in params.task_id as an integer.
+- "First", "second", "last" refer to positions in the current task list, not to ids.
+- Ignore filler words ("please", "can you", "um"). Never put words like "add" or "to my list" in the title.
 - If the command is not about tasks, or no matching task exists, use the GET route.
+
+Examples (current tasks: [{"id": 4, "title": "Buy groceries", "done": false}, {"id": 7, "title": "Call mom", "done": false}]):
+- "can you add pay the rent to my list" -> {"endpoint": "/tasks", "method": "POST", "params": {"title": "Pay the rent"}}
+- "I bought the groceries" -> {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 4, "done": true}}
+- "mark the last one as done" -> {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 7, "done": true}}
+- "uncheck groceries" -> {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 4, "done": false}}
+- "change call mom to call dad" -> {"endpoint": "/tasks/{task_id}", "method": "PATCH", "params": {"task_id": 7, "title": "Call dad"}}
+- "remove the first task" -> {"endpoint": "/tasks/{task_id}", "method": "DELETE", "params": {"task_id": 4}}
+- "what's on my list" -> {"endpoint": "/tasks", "method": "GET", "params": {}}
 """
 
 
@@ -113,10 +124,7 @@ def route_instruction(transcription: str) -> InstructionPayload:
     except HTTPException:
         raise
     except Exception as exc:  # network errors, auth errors, rate limits from Groq
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not reach the language model to understand the command. Try again.",
-        ) from exc
+        raise groq_error(exc, "understand the command") from exc
 
     content = completion.choices[0].message.content if completion.choices else None
     return _validate(content)
